@@ -117,7 +117,14 @@
               <i class="fa-solid fa-bag-shopping"></i>
             </div>
             <div>
-              <h1 id="header-store-name" class="text-xl sm:text-2xl font-black tracking-tight leading-tight">متجر الألوان</h1>
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 id="header-store-name" class="text-xl sm:text-2xl font-black tracking-tight leading-tight">متجر الألوان</h1>
+                <!-- مؤشر حالة الاتصال والمزامنة في واجهة المتجر -->
+                <span id="store-sync-badge" class="inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-white/20 text-white border border-white/25">
+                  <span id="store-sync-dot" class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>
+                  <span id="store-sync-text">جاري التحقق...</span>
+                </span>
+              </div>
               <p class="text-xs text-white/85 font-medium">اطلب الآن ويصلك بأسرع وقت</p>
             </div>
           </div>
@@ -339,8 +346,9 @@
             </div>
             <div>
               <h1 class="font-black text-base sm:text-lg">إدارة المتجر</h1>
-              <span id="connection-status-badge" class="text-[11px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-bold">
-                تخزين محلي تجريبي
+              <span id="connection-status-badge" class="inline-flex items-center gap-1.5 text-[11px] bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-full font-bold">
+                <span id="admin-sync-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="admin-sync-text">جاري التحقق من المزامنة...</span>
               </span>
             </div>
           </div>
@@ -501,7 +509,7 @@
               <span>حالة الاتصال بقاعدة البيانات السحابية</span>
             </h3>
             <p id="firebase-guide-text" class="text-xs leading-relaxed text-purple-800">
-              المتجر يعمل حالياً بوضع التخزين المحلي للتجربة الفورية. لتفعيل المزامنة السحابية بين جميع العملاء، ضع بيانات مشروعك في قسم إعدادات فايربيز أعلى الكود البرمجي.
+              جاري تهيئة الاتصال بمشروع tena-store...
             </p>
           </div>
         </section>
@@ -515,21 +523,21 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     /**
      * =========================================================================
-     * إعدادات الربط السحابي (فايربيز)
-     * استبدل القيم الفارغة التالية ببيانات مشروعك من لوحة تحكم فايربيز
+     * إعدادات الربط السحابي (فايربيز) - مشروع tena-store
      * =========================================================================
      */
     const FIREBASE_CONFIG = {
-      apiKey: "",
-      authDomain: "",
-      projectId: "",
-      storageBucket: "",
-      messagingSenderId: "",
-      appId: ""
+      apiKey: "AIzaSyActBQ7WmIAZJf_Q1qJZpPbep3C2xE4D1s",
+      authDomain: "tena-store.firebaseapp.com",
+      databaseURL: "https://tena-store-default-rtdb.firebaseio.com",
+      projectId: "tena-store",
+      storageBucket: "tena-store.firebasestorage.app",
+      messagingSenderId: "243702498699",
+      appId: "1:243702498699:web:7fd36f5f2056e9a4549b8e"
     };
 
     // التحقق هل تم إدخال بيانات فايربيز أم لا
@@ -538,6 +546,8 @@
     let db = null;
     let auth = null;
     let isAdminAuthenticated = false;
+    let hasSyncedOnce = false;
+    let lastSyncTime = null;
 
     // البيانات الافتراضية الجاهزة للتشغيل الفوري
     const DEFAULT_SETTINGS = {
@@ -614,6 +624,100 @@
     document.getElementById("current-year").textContent = new Date().getFullYear();
 
     // =========================================================================
+    // مؤشر حالة الاتصال والمزامنة اللحظية
+    // =========================================================================
+    function updateSyncStatusUI(mode, customDetail = "") {
+      const storeBadge = document.getElementById("store-sync-badge");
+      const storeDot = document.getElementById("store-sync-dot");
+      const storeText = document.getElementById("store-sync-text");
+
+      const adminBadge = document.getElementById("connection-status-badge");
+      const adminDot = document.getElementById("admin-sync-dot");
+      const adminText = document.getElementById("admin-sync-text");
+
+      const onlineNow = navigator.onLine;
+      const timeStr = lastSyncTime
+        ? lastSyncTime.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        : "";
+
+      if (!onlineNow || mode === "offline") {
+        storeText.textContent = "أوفلاين • بدون إنترنت";
+        storeDot.className = "w-2 h-2 rounded-full bg-rose-400";
+        storeBadge.className = "inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-rose-950/50 text-rose-200 border border-rose-300/30";
+
+        adminText.textContent = "غير متصل • لا توجد مزامنة حالياً";
+        adminDot.className = "w-2 h-2 rounded-full bg-rose-400";
+        adminBadge.className = "inline-flex items-center gap-1.5 text-[11px] bg-rose-500/20 text-rose-300 px-2.5 py-0.5 rounded-full font-bold";
+        return;
+      }
+
+      if (mode === "syncing") {
+        storeText.textContent = customDetail || "أونلاين • جاري المزامنة...";
+        storeDot.className = "w-2 h-2 rounded-full bg-amber-300 animate-ping";
+        storeBadge.className = "inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-900/40 text-amber-200 border border-amber-300/30";
+
+        adminText.textContent = customDetail || "أونلاين • جاري المزامنة مع Firebase...";
+        adminDot.className = "w-2 h-2 rounded-full bg-amber-300 animate-ping";
+        adminBadge.className = "inline-flex items-center gap-1.5 text-[11px] bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-full font-bold";
+        return;
+      }
+
+      if (mode === "synced") {
+        storeText.textContent = timeStr ? `أونلاين • متزامن (${timeStr})` : "أونلاين • متزامن";
+        storeDot.className = "w-2 h-2 rounded-full bg-emerald-300";
+        storeBadge.className = "inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-950/40 text-emerald-200 border border-emerald-300/30";
+
+        adminText.textContent = timeStr ? `أونلاين • متزامن مع tena-store (${timeStr})` : "أونلاين • متزامن مع tena-store";
+        adminDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+        adminBadge.className = "inline-flex items-center gap-1.5 text-[11px] bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full font-bold";
+        return;
+      }
+
+      if (mode === "error") {
+        storeText.textContent = customDetail || "أونلاين • تعذر المزامنة السحابية";
+        storeDot.className = "w-2 h-2 rounded-full bg-amber-400";
+        storeBadge.className = "inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-950/50 text-amber-200 border border-amber-300/30";
+
+        adminText.textContent = customDetail || "أونلاين • خطأ في الاتصال بقاعدة البيانات";
+        adminDot.className = "w-2 h-2 rounded-full bg-amber-400";
+        adminBadge.className = "inline-flex items-center gap-1.5 text-[11px] bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-full font-bold";
+      }
+    }
+
+    window.addEventListener("online", () => {
+      updateSyncStatusUI(hasSyncedOnce ? "synced" : "syncing");
+      if (isFirebaseEnabled && db) {
+        verifyServerConnection();
+      }
+    });
+
+    window.addEventListener("offline", () => {
+      updateSyncStatusUI("offline");
+    });
+
+    async function verifyServerConnection() {
+      if (!db || !navigator.onLine) {
+        updateSyncStatusUI("offline");
+        return;
+      }
+      updateSyncStatusUI("syncing");
+      try {
+        await getDocFromServer(doc(db, "store_config", "main"));
+        lastSyncTime = new Date();
+        hasSyncedOnce = true;
+        updateSyncStatusUI("synced");
+      } catch (err) {
+        // إذا لم يكن المستند موجوداً بعد أو كانت القواعد مقيدة، نتحقق من حالة snapshot
+        console.warn("Server check note:", err?.code || err);
+        if (hasSyncedOnce) {
+          updateSyncStatusUI("synced");
+        } else {
+          updateSyncStatusUI("error", "أونلاين • تحقق من قواعد Firestore");
+        }
+      }
+    }
+
+    // =========================================================================
     // نظام الإشعارات الذكي
     // =========================================================================
     window.showToast = function (message, type = "success") {
@@ -683,43 +787,97 @@
 
       if (isFirebaseEnabled) {
         try {
+          updateSyncStatusUI(navigator.onLine ? "syncing" : "offline");
+
           const app = initializeApp(FIREBASE_CONFIG);
           db = getFirestore(app);
           auth = getAuth(app);
 
-          document.getElementById("connection-status-badge").textContent = "متصل بقاعدة البيانات السحابية";
           document.getElementById("firebase-email-field").classList.remove("hidden");
           document.getElementById("demo-pin-hint").classList.add("hidden");
-          document.getElementById("firebase-guide-text").textContent = "تم تفعيل الاتصال السحابي بنجاح. جميع التعديلات تظهر للعملاء في نفس اللحظة.";
+          document.getElementById("firebase-guide-text").textContent =
+            "تم ربط المتجر بمشروع (tena-store) على Firebase. يتم الاستماع للتغييرات لحظياً وتحديث حالة المزامنة تلقائياً.";
 
           onAuthStateChanged(auth, (user) => {
             isAdminAuthenticated = Boolean(user);
             updateAdminAuthUI();
           });
 
+          // تحميل نسخة محلية مؤقتة إذا كانت متوفرة أثناء انتظار أول مزامنة
+          const cachedProducts = localStorage.getItem("vibrant_store_products");
+          if (cachedProducts) {
+            state.products = JSON.parse(cachedProducts);
+          } else {
+            state.products = [...DEFAULT_PRODUCTS];
+          }
+          refreshAllViews();
+
           // الاستماع الفوري للإعدادات
-          onSnapshot(doc(db, "store_config", "main"), (snap) => {
-            if (snap.exists()) {
-              state.settings = { ...DEFAULT_SETTINGS, ...snap.data() };
-              if (Array.isArray(snap.data().categories)) {
-                state.categories = snap.data().categories;
+          onSnapshot(
+            doc(db, "store_config", "main"),
+            { includeMetadataChanges: true },
+            (snap) => {
+              if (snap.exists()) {
+                state.settings = { ...DEFAULT_SETTINGS, ...snap.data() };
+                if (Array.isArray(snap.data().categories)) {
+                  state.categories = snap.data().categories;
+                }
+              } else if (navigator.onLine && !snap.metadata.fromCache) {
+                setDoc(doc(db, "store_config", "main"), {
+                  ...DEFAULT_SETTINGS,
+                  categories: DEFAULT_CATEGORIES
+                }).catch(() => {});
               }
-            } else {
-              setDoc(doc(db, "store_config", "main"), {
-                ...DEFAULT_SETTINGS,
-                categories: DEFAULT_CATEGORIES
-              });
+
+              if (!snap.metadata.fromCache) {
+                lastSyncTime = new Date();
+                hasSyncedOnce = true;
+                updateSyncStatusUI("synced");
+              } else if (!navigator.onLine) {
+                updateSyncStatusUI("offline");
+              } else {
+                updateSyncStatusUI("syncing");
+              }
+              refreshAllViews();
+            },
+            (err) => {
+              console.error("Config snapshot error:", err);
+              updateSyncStatusUI(navigator.onLine ? "error" : "offline");
             }
-            refreshAllViews();
-          });
+          );
 
           // الاستماع الفوري للمنتجات
-          onSnapshot(collection(db, "products"), (snapshot) => {
-            state.products = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-            refreshAllViews();
-          });
+          onSnapshot(
+            collection(db, "products"),
+            { includeMetadataChanges: true },
+            (snapshot) => {
+              const cloudProducts = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+              if (cloudProducts.length > 0 || !snapshot.metadata.fromCache) {
+                state.products = cloudProducts;
+                localStorage.setItem("vibrant_store_products", JSON.stringify(state.products));
+              }
+
+              if (!snapshot.metadata.fromCache) {
+                lastSyncTime = new Date();
+                hasSyncedOnce = true;
+                updateSyncStatusUI("synced");
+              } else if (!navigator.onLine) {
+                updateSyncStatusUI("offline");
+              } else {
+                updateSyncStatusUI("syncing");
+              }
+              refreshAllViews();
+            },
+            (err) => {
+              console.error("Products snapshot error:", err);
+              updateSyncStatusUI(navigator.onLine ? "error" : "offline");
+            }
+          );
+
+          verifyServerConnection();
         } catch (err) {
           console.error(err);
+          updateSyncStatusUI("error");
           loadLocalData();
         }
       } else {
@@ -743,6 +901,7 @@
       }
 
       isAdminAuthenticated = sessionStorage.getItem("vibrant_admin_logged") === "true";
+      updateSyncStatusUI(navigator.onLine ? "synced" : "offline");
       refreshAllViews();
     }
 
@@ -1265,6 +1424,7 @@
       };
 
       if (isFirebaseEnabled) {
+        updateSyncStatusUI("syncing", "أونلاين • جاري حفظ المنتج...");
         try {
           if (editId) {
             await updateDoc(doc(db, "products", editId), productData);
@@ -1273,7 +1433,12 @@
             await addDoc(collection(db, "products"), productData);
             showToast("تمت إضافة المنتج الجديد بنجاح", "success");
           }
+          lastSyncTime = new Date();
+          hasSyncedOnce = true;
+          updateSyncStatusUI("synced");
         } catch (err) {
+          console.error(err);
+          updateSyncStatusUI("error");
           showToast("حدث خطأ أثناء الحفظ السحابي", "error");
         }
       } else {
@@ -1333,7 +1498,16 @@
       const newStatus = prod.available === false;
 
       if (isFirebaseEnabled) {
-        await updateDoc(doc(db, "products", id), { available: newStatus });
+        updateSyncStatusUI("syncing");
+        try {
+          await updateDoc(doc(db, "products", id), { available: newStatus });
+          lastSyncTime = new Date();
+          updateSyncStatusUI("synced");
+        } catch (err) {
+          updateSyncStatusUI("error");
+          showToast("تعذر تحديث حالة المنتج", "error");
+          return;
+        }
       } else {
         prod.available = newStatus;
         persistLocalData();
@@ -1344,7 +1518,16 @@
 
     window.deleteProduct = async function (id) {
       if (isFirebaseEnabled) {
-        await deleteDoc(doc(db, "products", id));
+        updateSyncStatusUI("syncing");
+        try {
+          await deleteDoc(doc(db, "products", id));
+          lastSyncTime = new Date();
+          updateSyncStatusUI("synced");
+        } catch (err) {
+          updateSyncStatusUI("error");
+          showToast("تعذر حذف المنتج", "error");
+          return;
+        }
       } else {
         state.products = state.products.filter((p) => p.id !== id);
         persistLocalData();
@@ -1364,7 +1547,16 @@
 
       const updated = [...state.categories, name];
       if (isFirebaseEnabled) {
-        await updateDoc(doc(db, "store_config", "main"), { categories: updated });
+        updateSyncStatusUI("syncing");
+        try {
+          await setDoc(doc(db, "store_config", "main"), { categories: updated }, { merge: true });
+          lastSyncTime = new Date();
+          updateSyncStatusUI("synced");
+        } catch (err) {
+          updateSyncStatusUI("error");
+          showToast("تعذر إضافة القسم سحابياً", "error");
+          return;
+        }
       } else {
         state.categories = updated;
         persistLocalData();
@@ -1381,7 +1573,16 @@
       }
       const updated = state.categories.filter((c) => c !== catName);
       if (isFirebaseEnabled) {
-        await updateDoc(doc(db, "store_config", "main"), { categories: updated });
+        updateSyncStatusUI("syncing");
+        try {
+          await setDoc(doc(db, "store_config", "main"), { categories: updated }, { merge: true });
+          lastSyncTime = new Date();
+          updateSyncStatusUI("synced");
+        } catch (err) {
+          updateSyncStatusUI("error");
+          showToast("تعذر حذف القسم سحابياً", "error");
+          return;
+        }
       } else {
         state.categories = updated;
         persistLocalData();
@@ -1399,10 +1600,19 @@
       const newSettings = { storeName, whatsappNumber, adminPin };
 
       if (isFirebaseEnabled) {
-        await setDoc(doc(db, "store_config", "main"), {
-          ...newSettings,
-          categories: state.categories
-        });
+        updateSyncStatusUI("syncing");
+        try {
+          await setDoc(doc(db, "store_config", "main"), {
+            ...newSettings,
+            categories: state.categories
+          });
+          lastSyncTime = new Date();
+          updateSyncStatusUI("synced");
+        } catch (err) {
+          updateSyncStatusUI("error");
+          showToast("تعذر حفظ الإعدادات سحابياً", "error");
+          return;
+        }
       } else {
         state.settings = newSettings;
         persistLocalData();
