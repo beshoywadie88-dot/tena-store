@@ -231,6 +231,19 @@
 
     <!-- محتوى السلة -->
     <div class="flex-1 overflow-y-auto p-4 space-y-4">
+      <!-- شريط التحكم العلوي بعناصر السلة (زر تفريغ السلة) -->
+      <div id="cart-actions-bar" class="hidden flex items-center justify-between px-1">
+        <span class="text-xs font-extrabold text-slate-500">الأصناف المختارة</span>
+        <button
+          type="button"
+          onclick="clearCart()"
+          class="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-600 bg-rose-50 hover:bg-rose-100 active:scale-95 px-3 py-1.5 rounded-xl transition"
+        >
+          <i class="fa-solid fa-broom"></i>
+          <span>تفريغ السلة</span>
+        </button>
+      </div>
+
       <!-- قائمة الأصناف المختارة -->
       <div id="cart-items-list" class="space-y-3">
         <!-- يتم توليد عناصر السلة هنا -->
@@ -710,7 +723,6 @@
         hasSyncedOnce = true;
         updateSyncStatusUI("synced");
       } catch (err) {
-        // إذا لم يكن المستند موجوداً بعد أو كانت القواعد مقيدة، نتحقق من حالة snapshot
         console.warn("Server check note:", err?.code || err);
         if (hasSyncedOnce) {
           updateSyncStatusUI("synced");
@@ -780,7 +792,6 @@
     // تهيئة البيانات (فايربيز أو التخزين المحلي)
     // =========================================================================
     async function initDataLayer() {
-      // استرجاع السلة المحفوظة للعميل
       try {
         const savedCart = localStorage.getItem("vibrant_store_cart");
         if (savedCart) state.cart = JSON.parse(savedCart);
@@ -806,7 +817,6 @@
             updateAdminAuthUI();
           });
 
-          // تحميل نسخة محلية مؤقتة إذا كانت متوفرة أثناء انتظار أول مزامنة
           const cachedProducts = localStorage.getItem("vibrant_store_products");
           if (cachedProducts) {
             state.products = JSON.parse(cachedProducts);
@@ -815,7 +825,6 @@
           }
           refreshAllViews();
 
-          // الاستماع الفوري للإعدادات
           onSnapshot(
             doc(db, "store_config", "main"),
             { includeMetadataChanges: true },
@@ -849,7 +858,6 @@
             }
           );
 
-          // الاستماع الفوري للمنتجات
           onSnapshot(
             collection(db, "products"),
             { includeMetadataChanges: true },
@@ -916,7 +924,6 @@
     }
 
     function refreshAllViews() {
-      // تحديث اسم المتجر في الهيدر والتذييل والإعدادات
       document.title = `${state.settings.storeName} - تسوق أونلاين`;
       document.getElementById("header-store-name").textContent = state.settings.storeName;
       document.getElementById("footer-store-name").textContent = state.settings.storeName;
@@ -1117,6 +1124,15 @@
       renderCart();
     };
 
+    window.clearCart = function () {
+      if (state.cart.length === 0) return;
+      state.cart = [];
+      saveCart();
+      renderProducts();
+      renderCart();
+      showToast("تم تفريغ سلة المشتريات", "info");
+    };
+
     function saveCart() {
       localStorage.setItem("vibrant_store_cart", JSON.stringify(state.cart));
     }
@@ -1137,12 +1153,14 @@
         mobileFloatingBtn.classList.add("hidden");
       }
 
+      const actionsBar = document.getElementById("cart-actions-bar");
       const itemsList = document.getElementById("cart-items-list");
       const emptyMsg = document.getElementById("empty-cart-message");
       const checkoutForm = document.getElementById("checkout-form-section");
       const cartFooter = document.getElementById("cart-footer");
 
       if (state.cart.length === 0) {
+        actionsBar.classList.add("hidden");
         itemsList.innerHTML = "";
         emptyMsg.classList.remove("hidden");
         checkoutForm.classList.add("hidden");
@@ -1150,6 +1168,7 @@
         return;
       }
 
+      actionsBar.classList.remove("hidden");
       emptyMsg.classList.add("hidden");
       checkoutForm.classList.remove("hidden");
       cartFooter.classList.remove("hidden");
@@ -1302,13 +1321,11 @@
     };
 
     function renderAdminPanel() {
-      // تحديث قائمة الأقسام في نموذج إضافة المنتج
       const catSelect = document.getElementById("prod-category");
       catSelect.innerHTML = state.categories
         .map((c) => `<option value="${c}">${c}</option>`)
         .join("");
 
-      // عرض الأقسام في تبويب الأقسام
       const catList = document.getElementById("admin-categories-list");
       catList.innerHTML = state.categories
         .map(
@@ -1323,7 +1340,6 @@
         )
         .join("");
 
-      // عرض المنتجات في لوحة التحكم
       document.getElementById("admin-products-count").textContent = state.products.length;
       const adminProdList = document.getElementById("admin-products-list");
       const fallbackImg = "https://placehold.co/150x150/7C3AED/FFFFFF?text=%D8%B5%D9%88%D8%B1%D8%A9";
@@ -1361,7 +1377,6 @@
         .join("");
     }
 
-    // معالجة رفع صورة وضغطها لتعمل بسلاسة
     window.handleImageFileUpload = function (event) {
       const file = event.target.files[0];
       if (!file) return;
